@@ -5,7 +5,7 @@ import { createApp } from "../../src/app.js";
 
 export async function startShop(t) {
   const folder = await mkdtemp(join(tmpdir(), "shop-"));
-  const app = createApp({ dataFile: join(folder, "orders.json") });
+  const app = createApp(join(folder, "orders.json"));
   await new Promise((resolve) => app.listen(0, "127.0.0.1", resolve));
   t.after(async () => {
     await new Promise((resolve) => app.close(resolve));

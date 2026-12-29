@@ -8,6 +8,8 @@ test("creates an order and reads it back", async (t) => {
   const created = await post(new OrderBuilder().build());
   assert.equal(created.status, 201);
   const order = await created.json();
+  const items = [{ sku: "tea", quantity: 1 }];
+  assert.deepEqual(order, { id: order.id, customer: "ana", items, total: 4.35 });
   const read = await fetch(`${base}/orders/${order.id}`);
   assert.deepEqual(await read.json(), order);
 });

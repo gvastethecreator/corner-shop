@@ -1,39 +1,67 @@
 import { createServer } from "node:http";
-import { OrderController } from "./controllers/OrderController.js";
-import { ProductController } from "./controllers/ProductController.js";
-import { ExportController } from "./controllers/ExportController.js";
-import { OrderServiceFactory } from "./services/OrderServiceFactory.js";
-import { ProductService } from "./services/ProductService.js";
-import { RepositoryFactory } from "./repositories/RepositoryFactory.js";
-import { EventBus } from "./events/EventBus.js";
-import { NotificationListener } from "./events/NotificationListener.js";
-import { getConfig } from "./config/index.js";
+import { AppError } from "./AppError.js";
+import { exportOrders } from "./exporters.js";
+import { createOrder } from "./orders.js";
+import { OrderStore } from "./OrderStore.js";
+import { products } from "./products.js";
 
-export function createApp(options = {}) {
-  const config = { ...getConfig(), ...options };
-  const bus = new EventBus();
-  const repository = RepositoryFactory.getInstance(config).createOrderRepository();
-  const products = new ProductService();
-  const orders = new OrderServiceFactory({ repository, products, bus, config }).create();
-  new NotificationListener(bus).register();
+export function createApp(dataFile) {
+  const store = new OrderStore(dataFile);
 
-  const controllers = [
-    new ProductController(products),
-    new OrderController(orders),
-    new ExportController(orders),
-  ];
+  async function handle(request, url) {
+    const route = `${request.method} ${url.pathname}`;
+
+    if (route === "GET /products") return json(200, products);
+
+    if (route === "POST /orders") {
+      const order = createOrder(await readJson(request));
+      await store.save(order);
+      return json(201, toResponse(order));
+    }
+
+    const [, orderId] = route.match(/^GET \/orders\/([^/]+)$/) ?? [];
+    if (orderId) {
+      const order = await store.findById(orderId);
+      if (!order) throw new AppError(404, `unknown order: ${orderId}`);
+      return json(200, toResponse(order));
+    }
+
+    if (route === "GET /export") {
+      const body = await exportOrders(await store.findAll(), url.searchParams.get("partner"));
+      return { status: 200, type: "text/plain", body };
+    }
+
+    throw new AppError(404, "not found");
+  }
 
   return createServer(async (request, response) => {
     const url = new URL(request.url, "http://localhost");
-    for (const controller of controllers) {
-      if (controller.matches(request.method, url)) {
-        const result = await controller.execute(request, url);
-        response.writeHead(result.status, { "content-type": result.type });
-        response.end(result.body);
-        return;
-      }
-    }
-    response.writeHead(404, { "content-type": "application/json" });
-    response.end(JSON.stringify({ error: "not found" }));
+    const { status, type, body } = await handle(request, url).catch(toErrorResponse);
+    response.writeHead(status, { "content-type": type });
+    response.end(body);
   });
+}
+
+async function readJson(request) {
+  let text = "";
+  for await (const chunk of request) text += chunk;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new AppError(400, "body must be JSON");
+  }
+}
+
+function json(status, value) {
+  return { status, type: "application/json", body: JSON.stringify(value) };
+}
+
+// The coupon is stored and exported, but these responses leave it out.
+function toResponse({ id, customer, items, total }) {
+  return { id, customer, items: items.map(({ sku, quantity }) => ({ sku, quantity })), total };
+}
+
+function toErrorResponse(error) {
+  if (error instanceof AppError) return json(error.status, { error: error.message });
+  return json(500, { error: "internal error" });
 }
