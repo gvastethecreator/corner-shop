@@ -1,0 +1,1 @@
+{ "default": "json", "partners": { "northwind": "legacy-csv" } }

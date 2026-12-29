@@ -1,0 +1,20 @@
+name: pr
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited]
+jobs:
+  pr-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - run: npm run lint
+  pr-test:
+    needs: pr-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: { node-version: 22 }
+      - run: npm test
